@@ -1,0 +1,75 @@
+"""Compare CSV snapshots by stable keys, ignoring row and column order."""
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+
+def read_table(path, keys):
+    rows = {}
+    with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream, strict=True)
+        fields = reader.fieldnames or []
+        if len(set(fields)) != len(fields) or any(not f.strip() for f in fields):
+            raise ValueError(f"{path} has duplicate or blank headers")
+        missing = set(keys) - set(fields)
+        if missing:
+            raise ValueError(f"{path} missing keys {sorted(missing)}")
+        for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"{path} line {reader.line_num} has the wrong field count")
+            key = tuple(row[k] for k in keys)
+            if key in rows or any(not x.strip() for x in key):
+                raise ValueError(f"{path} line {reader.line_num} has a duplicate or blank key")
+            rows[key] = row
+    return set(fields), rows
+
+
+def compare(old, new, keys):
+    if not keys or len(set(keys)) != len(keys):
+        raise ValueError("Supply one or more distinct key columns")
+    a, before = read_table(old, keys)
+    b, after = read_table(new, keys)
+    common = sorted((a & b) - set(keys))
+    changes = []
+    for ident in sorted(before.keys() & after.keys()):
+        left, right = before[ident], after[ident]
+        edits = {k: {"from": left[k], "to": right[k]}
+                 for k in common if left[k] != right[k]}
+        if edits:
+            changes.append({"key": dict(zip(keys, ident)), "fields": edits})
+    return {
+        "new_columns": sorted(b - a),
+        "lost_columns": sorted(a - b),
+        "added": [after[k] for k in sorted(after.keys() - before.keys())],
+        "removed": [before[k] for k in sorted(before.keys() - after.keys())],
+        "changed": changes,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("old")
+    parser.add_argument("new")
+    parser.add_argument("-k", "--key", action="append", required=True,
+                        help="Repeat for composite identifiers")
+    parser.add_argument("--json", action="store_true", help="Print full details")
+    parser.add_argument("--check", action="store_true", help="Exit 1 on differences")
+    args = parser.parse_args()
+    try:
+        report = compare(args.old, args.new, args.key)
+    except (ValueError, OSError, csv.Error) as exc:
+        parser.error(str(exc))
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        for category, values in report.items():
+            print(f"{category:>12}  {len(values)}")
+        for item in report["changed"]:
+            print(json.dumps(item["key"]), "→", json.dumps(sorted(item["fields"])))
+    return int(args.check and any(report.values()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
