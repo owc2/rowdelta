@@ -1,0 +1,50 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from rowdelta import compare
+
+
+class SnapshotTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.a, self.b = (Path(tmp.name) / name for name in ("old.csv", "new.csv"))
+        self.a.write_text('id,team,note\n01,A,"x,y"\n02,B,z\n', encoding="utf8")
+
+    def diff(self, data, keys=("id",)):
+        self.b.write_text(data, encoding="utf8", newline="")
+        return compare(self.a, self.b, keys)
+
+    def test_reorder_and_bom(self):
+        self.assertFalse(any(self.diff('\ufeffteam,id,note\nB,02,z\nA,01,"x,y"\n').values()))
+
+    def test_schema_and_cells(self):
+        r = self.diff("id,team,qty\n01,C,6\n03,B,8\n")
+        self.assertEqual(r["added"][0]["id"], "03")
+        self.assertEqual(r["removed"][0]["id"], "02")
+        self.assertEqual(r["lost_columns"], ["note"])
+        self.assertEqual(r["new_columns"], ["qty"])
+        self.assertEqual(r["changed"][0]["fields"], {"team": {"from": "A", "to": "C"}})
+
+    def test_composite_key_and_newlines(self):
+        r = self.diff('id,team,note\n01,A,"x\ny"\n01,B,z\n', ("team", "id"))
+        self.assertEqual(r["changed"][0]["fields"]["note"]["to"], "x\ny")
+
+    def test_invalid_data(self):
+        for data in ["id,id\n1,1", "id,b\n1", "id\n1\n1", "id,b\n,3", "x\n1"]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                self.diff(data)
+
+    def test_check_mode(self):
+        self.diff("id\n01\n")
+        cli = [sys.executable, str(Path(__file__).with_name("rowdelta.py")), str(self.a)]
+        for path, code in [(self.a, 0), (self.b, 1)]:
+            result = subprocess.run([*cli, str(path), "-k", "id", "--check"], capture_output=True)
+            self.assertEqual(result.returncode, code)
+
+
+if __name__ == "__main__":
+    unittest.main()
