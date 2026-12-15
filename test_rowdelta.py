@@ -38,6 +38,25 @@ class SnapshotTest(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 self.diff(data)
 
+    def test_csv_error_location(self):
+        cli = [sys.executable, str(Path(__file__).with_name("rowdelta.py"))]
+        for broken, data, line in [
+            (self.a, 'id,"team"x\n', 1),
+            (self.b, 'id,note\n01,ok\n02,"open\nstill open', 4),
+            (self.b, 'id,note\n\n01,"x"bad\n', 3),
+        ]:
+            with self.subTest(path=broken, line=line):
+                self.a.write_text("id\n01\n", encoding="utf8")
+                self.b.write_text("id\n01\n", encoding="utf8")
+                broken.write_text(data, encoding="utf8")
+                result = subprocess.run(
+                    [*cli, str(self.a), str(self.b), "-k", "id", "--check", "--json"],
+                    capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(f"{broken} line {line}", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
     def test_check_mode(self):
         self.diff("id\n01\n")
         cli = [sys.executable, str(Path(__file__).with_name("rowdelta.py")), str(self.a)]

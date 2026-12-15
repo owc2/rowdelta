@@ -32,7 +32,7 @@ Pass `--check` for exit code 0 on equality, 1 on differences and 2 on invalid in
 ## Comparison rules
 
 - Values are exact strings. Leading zeros and spaces matter.
-- UTF-8 files can have a BOM. Duplicate or blank keys and malformed rows fail explicitly.
+- UTF-8 files can have a BOM. Duplicate or blank keys and malformed rows fail explicitly. CSV parsing errors identify the input file and the physical line where the parser detected the problem. For an unclosed quoted field, check earlier lines too.
 - Added and removed columns appear once as schema changes. Cell edits cover shared columns only.
 - Both snapshots must fit in RAM. JSON contains original values, so handle reports like the input files.
 

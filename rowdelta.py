@@ -6,22 +6,34 @@ import sys
 from pathlib import Path
 
 
+def records(stream, path):
+    reader = csv.reader(stream, strict=True)
+    try:
+        for values in reader:
+            yield reader.line_num, values
+    except csv.Error as exc:
+        raise csv.Error(f"{path} line {reader.line_num}: {exc}") from exc
+
+
 def read_table(path, keys):
     rows = {}
     with Path(path).open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream, strict=True)
-        fields = reader.fieldnames or []
+        reader = records(stream, path)
+        _, fields = next(reader, (0, []))
         if len(set(fields)) != len(fields) or any(not f.strip() for f in fields):
             raise ValueError(f"{path} has duplicate or blank headers")
         missing = set(keys) - set(fields)
         if missing:
             raise ValueError(f"{path} missing keys {sorted(missing)}")
-        for row in reader:
-            if None in row or None in row.values():
-                raise ValueError(f"{path} line {reader.line_num} has the wrong field count")
+        for line, values in reader:
+            if not values:
+                continue
+            if len(values) != len(fields):
+                raise ValueError(f"{path} line {line} has the wrong field count")
+            row = dict(zip(fields, values))
             key = tuple(row[k] for k in keys)
             if key in rows or any(not x.strip() for x in key):
-                raise ValueError(f"{path} line {reader.line_num} has a duplicate or blank key")
+                raise ValueError(f"{path} line {line} has a duplicate or blank key")
             rows[key] = row
     return set(fields), rows
 
