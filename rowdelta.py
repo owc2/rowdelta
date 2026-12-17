@@ -3,6 +3,7 @@ import argparse
 import csv
 import json
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -15,8 +16,23 @@ def records(stream, path):
         raise csv.Error(f"{path} line {reader.line_num}: {exc}") from exc
 
 
-def read_table(path, keys):
-    rows = {}
+def keyed_rows(reader, fields, keys, path):
+    seen = set()
+    for line, values in reader:
+        if not values:
+            continue
+        if len(values) != len(fields):
+            raise ValueError(f"{path} line {line} has the wrong field count")
+        row = dict(zip(fields, values))
+        key = tuple(row[k] for k in keys)
+        if key in seen or any(not x.strip() for x in key):
+            raise ValueError(f"{path} line {line} has a duplicate or blank key")
+        seen.add(key)
+        yield key, row
+
+
+@contextmanager
+def open_table(path, keys):
     with Path(path).open(encoding="utf-8-sig", newline="") as stream:
         reader = records(stream, path)
         _, fields = next(reader, (0, []))
@@ -25,38 +41,37 @@ def read_table(path, keys):
         missing = set(keys) - set(fields)
         if missing:
             raise ValueError(f"{path} missing keys {sorted(missing)}")
-        for line, values in reader:
-            if not values:
-                continue
-            if len(values) != len(fields):
-                raise ValueError(f"{path} line {line} has the wrong field count")
-            row = dict(zip(fields, values))
-            key = tuple(row[k] for k in keys)
-            if key in rows or any(not x.strip() for x in key):
-                raise ValueError(f"{path} line {line} has a duplicate or blank key")
-            rows[key] = row
-    return set(fields), rows
+        yield set(fields), keyed_rows(reader, fields, keys, path)
+
+
+def read_table(path, keys):
+    with open_table(path, keys) as (fields, rows):
+        return fields, dict(rows)
 
 
 def compare(old, new, keys):
     if not keys or len(set(keys)) != len(keys):
         raise ValueError("Supply one or more distinct key columns")
     a, before = read_table(old, keys)
-    b, after = read_table(new, keys)
-    common = sorted((a & b) - set(keys))
-    changes = []
-    for ident in sorted(before.keys() & after.keys()):
-        left, right = before[ident], after[ident]
-        edits = {k: {"from": left[k], "to": right[k]}
-                 for k in common if left[k] != right[k]}
-        if edits:
-            changes.append({"key": dict(zip(keys, ident)), "fields": edits})
+    added, changes = {}, {}
+    with open_table(new, keys) as (b, rows):
+        common = sorted((a & b) - set(keys))
+        for ident, right in rows:
+            # Release each match as we go. Remaining old rows are deletions.
+            left = before.pop(ident, None)
+            if left is None:
+                added[ident] = right
+                continue
+            edits = {k: {"from": left[k], "to": right[k]}
+                     for k in common if left[k] != right[k]}
+            if edits:
+                changes[ident] = {"key": dict(zip(keys, ident)), "fields": edits}
     return {
         "new_columns": sorted(b - a),
         "lost_columns": sorted(a - b),
-        "added": [after[k] for k in sorted(after.keys() - before.keys())],
-        "removed": [before[k] for k in sorted(before.keys() - after.keys())],
-        "changed": changes,
+        "added": [added[k] for k in sorted(added)],
+        "removed": [before[k] for k in sorted(before)],
+        "changed": [changes[k] for k in sorted(changes)],
     }
 
 

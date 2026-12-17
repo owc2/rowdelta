@@ -33,6 +33,15 @@ class SnapshotTest(unittest.TestCase):
         r = self.diff('id,team,note\n01,A,"x\ny"\n01,B,z\n', ("team", "id"))
         self.assertEqual(r["changed"][0]["fields"]["note"]["to"], "x\ny")
 
+    def test_duplicate_after_match_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "line 4"):
+            self.diff("id,team\n01,A\n02,B\n01,C\n")
+
+    def test_results_stay_sorted_when_new_rows_are_interleaved(self):
+        result = self.diff("id,team\n04,D\n02,Z\n03,C\n01,X\n")
+        self.assertEqual([r["id"] for r in result["added"]], ["03", "04"])
+        self.assertEqual([r["key"]["id"] for r in result["changed"]], ["01", "02"])
+
     def test_invalid_data(self):
         for data in ["id,id\n1,1", "id,b\n1", "id\n1\n1", "id,b\n,3", "x\n1"]:
             with self.subTest(data=data), self.assertRaises(ValueError):
