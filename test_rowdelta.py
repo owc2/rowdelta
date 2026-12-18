@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import tempfile
@@ -65,6 +66,16 @@ class SnapshotTest(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertIn(f"{broken} line {line}", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
+
+    def test_json_cli_preserves_format_and_check_status(self):
+        report = self.diff('id,team,note\n01,A,"café\nnext"\n03,B,z\n')
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("rowdelta.py")),
+             str(self.a), str(self.b), "-k", "id", "--json", "--check"],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout, json.dumps(report, indent=2, sort_keys=True) + "\n")
 
     def test_check_mode(self):
         self.diff("id\n01\n")

@@ -89,7 +89,8 @@ def main():
     except (ValueError, OSError, csv.Error) as exc:
         parser.error(str(exc))
     if args.json:
-        print(json.dumps(report, indent=2, sort_keys=True))
+        json.dump(report, sys.stdout, indent=2, sort_keys=True)
+        print()
     else:
         for category, values in report.items():
             print(f"{category:>12}  {len(values)}")
