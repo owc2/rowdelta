@@ -29,11 +29,21 @@ The report flags only AX. Stock fell from 12 to 8. For a per-warehouse inventory
 
 Pass `--check` for exit code 0 on equality, 1 on differences and 2 on invalid input. Use `python -m unittest -v` to run the suite.
 
+## Large snapshots
+
+Use `--disk` when the inputs or differences may exceed available RAM. Try it with the inventory example above.
+
+```sh
+python rowdelta.py before.csv after.csv -k sku --disk --json --check > changes.json
+```
+
+The example writes the same JSON and exits with code 1 because AX changed. Disk mode uses Python’s optional `sqlite3` module. It keeps the index and differences in a temporary SQLite database and emits results one item at a time. This can take longer. Allow temporary disk space for keys, row data and differences. Temporary storage may contain original values until SQLite closes the database. Use the default mode if you need to avoid writing that copy.
+
 ## Comparison rules
 
 - Values are exact strings. Leading zeros and spaces matter.
 - UTF-8 files can have a BOM. Duplicate or blank keys and malformed rows fail explicitly. CSV parsing errors identify the input file and the physical line where the parser detected the problem. For an unclosed quoted field, check earlier lines too.
 - Added and removed columns appear once as schema changes. Cell edits cover shared columns only.
-- Rowdelta indexes the first snapshot in memory and reads the second one row at a time. Allow memory for the first snapshot, unique keys and the resulting differences. JSON contains original values, so handle reports like the input files.
+- By default, Rowdelta indexes the first snapshot in memory and reads the second one row at a time. Allow memory for the first snapshot, unique keys and the resulting differences. JSON contains original values, so handle reports like the input files.
 
 Built with OpenAI Codex.

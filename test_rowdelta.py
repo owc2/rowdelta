@@ -77,6 +77,43 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.stdout, json.dumps(report, indent=2, sort_keys=True) + "\n")
 
+    def assert_disk_matches(self, keys, code):
+        try:
+            import sqlite3
+        except ImportError:
+            self.skipTest("Python lacks sqlite3")
+        cmd = [sys.executable, str(Path(__file__).with_name("rowdelta.py")),
+               str(self.a), str(self.b), "--check"]
+        for key in keys:
+            cmd.extend(["-k", key])
+        for mode in [[], ["--json"]]:
+            with self.subTest(mode=mode):
+                normal = subprocess.run(cmd + mode, capture_output=True)
+                disk = subprocess.run(cmd + mode + ["--disk"], capture_output=True)
+                self.assertEqual(normal.returncode, code)
+                self.assertEqual(disk.returncode, code, disk.stderr)
+                self.assertEqual(disk.stdout, normal.stdout)
+                self.assertEqual(disk.stderr, normal.stderr)
+
+    def test_disk_composite_keys_and_sort_order(self):
+        self.a.write_text('id,team,note,old\na,b,c,1\na!,b,x,2\nx,y,remove,3\n', encoding="utf8")
+        self.b.write_text('team,id,note,new\nb,a!,Y,2\nb,a,"line\n2",3\n'
+                          'b,é,1,2\nb,aa,1,2\nb,a\x00,1,2\n!,ab,1,2\n', encoding="utf8")
+        self.assert_disk_matches(["team", "id"], 1)
+
+    def test_disk_equal_and_schema_only(self):
+        self.b.write_text('team,note,id\nB,z,02\nA,"x,y",01\n', encoding="utf8")
+        self.assert_disk_matches(["id"], 0)
+        self.b.write_text("id,team\n01,A\n02,B\n", encoding="utf8")
+        self.assert_disk_matches(["id"], 1)
+
+    def test_disk_invalid_input_before_output(self):
+        for data in ["id\n01\n02\n01", "id\n03\n03", 'id\n01\n"bad', "id\n01\n "]:
+            self.b.write_text(data, encoding="utf8")
+            self.assert_disk_matches(["id"], 2)
+        self.a.write_text("id\n01\n01", encoding="utf8")
+        self.assert_disk_matches(["id"], 2)
+
     def test_check_mode(self):
         self.diff("id\n01\n")
         cli = [sys.executable, str(Path(__file__).with_name("rowdelta.py")), str(self.a)]
