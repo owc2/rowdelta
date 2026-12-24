@@ -114,6 +114,25 @@ class SnapshotTest(unittest.TestCase):
         self.a.write_text("id\n01\n01", encoding="utf8")
         self.assert_disk_matches(["id"], 2)
 
+    def test_cli_field_limit(self):
+        import csv
+        size = csv.field_size_limit() + 1
+        self.a.write_text('id,note\n01,"' + 'é' * size + '"\n', encoding="utf8")
+        cmd = [sys.executable, str(Path(__file__).with_name("rowdelta.py")),
+               str(self.a), str(self.a), "-k", "id", "--json", "--check"]
+        for limit in [None, 0, -1, size - 1, 10**40, size]:
+            with self.subTest(limit=limit):
+                flags = [] if limit is None else ["--field-limit", str(limit)]
+                result = subprocess.run(cmd + flags, capture_output=True, text=True)
+                if limit == size:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertFalse(any(json.loads(result.stdout).values()))
+                else:
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, "")
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertIn("--field-limit", result.stderr)
+
     def test_check_mode(self):
         self.diff("id\n01\n")
         cli = [sys.executable, str(Path(__file__).with_name("rowdelta.py")), str(self.a)]

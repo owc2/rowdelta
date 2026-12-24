@@ -39,6 +39,16 @@ python rowdelta.py before.csv after.csv -k sku --disk --json --check > changes.j
 
 The example writes the same JSON and exits with code 1 because AX changed. Disk mode uses Python’s optional `sqlite3` module. It keeps the index and differences in a temporary SQLite database and emits results one item at a time. This can take longer. Allow temporary disk space for keys, row data and differences. Temporary storage may contain original values until SQLite closes the database. Use the default mode if you need to avoid writing that copy.
 
+### Long individual fields
+
+Python’s CSV parser limits the number of characters in a single field, including a quoted field spanning multiple lines. Check the default with `--help`. If an export contains long notes, choose a positive limit large enough for the longest field.
+
+```sh
+python rowdelta.py before.csv after.csv -k sku --disk --field-limit 1000000
+```
+
+This option applies to both inputs in either mode. Even with `--disk`, each row must fit in memory. Keep the limit appropriate for your data.
+
 ## Comparison rules
 
 - Values are exact strings. Leading zeros and spaces matter.

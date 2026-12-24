@@ -13,7 +13,8 @@ def records(stream, path):
         for values in reader:
             yield reader.line_num, values
     except csv.Error as exc:
-        raise csv.Error(f"{path} line {reader.line_num}: {exc}") from exc
+        hint = " (raise --field-limit for larger fields)" if "field larger than field limit" in str(exc) else ""
+        raise csv.Error(f"{path} line {reader.line_num}: {exc}{hint}") from exc
 
 
 def keyed_rows(reader, fields, keys, path):
@@ -172,7 +173,24 @@ def main():
     parser.add_argument("--json", action="store_true", help="Print full details")
     parser.add_argument("--check", action="store_true", help="Exit 1 on differences")
     parser.add_argument("--disk", action="store_true", help="Use a temporary SQLite file for large inputs")
+    parser.add_argument("--field-limit", type=int, metavar="CHARS",
+                        help=f"Maximum characters per CSV field (default {csv.field_size_limit()})")
     args = parser.parse_args()
+    if args.field_limit is None:
+        return run(args, parser)
+    if args.field_limit < 1:
+        parser.error("--field-limit must be positive")
+    try:
+        previous = csv.field_size_limit(args.field_limit)
+    except OverflowError:
+        parser.error("--field-limit is too large for this platform")
+    try:
+        return run(args, parser)
+    finally:
+        csv.field_size_limit(previous)
+
+
+def run(args, parser):
     if args.disk:
         try:
             import sqlite3
